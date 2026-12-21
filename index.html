@@ -1,0 +1,653 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Clash of Nations</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+html,body{width:100%;height:100%;overflow:hidden;background:#0b0710;color:#fff;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+#game{position:fixed;inset:0;margin:auto;width:min(100vw,177.78vh);height:min(56.25vw,100vh);display:block}
+.screen{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:safe center;gap:12px;padding:16px;overflow:auto;background:rgba(11,7,16,.94);text-align:center;z-index:5}
+.screen.show{display:flex}
+h1{font-size:clamp(26px,6vw,56px);letter-spacing:2px;color:#ffb830;text-shadow:0 4px 0 #8a1c1c}
+h2{font-size:clamp(18px,4vw,28px)}
+.row{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+button{font:inherit;cursor:pointer;border:2px solid #4a3a5e;background:#21182e;color:#fff;border-radius:12px;padding:10px 18px;touch-action:none}
+button.sel{border-color:#ffb830;background:#4a2a18}
+button.go{background:#c8102e;border-color:#ffb830;font-weight:800;font-size:20px;padding:12px 40px}
+.card{width:150px;text-align:center}
+.card b{display:block}
+.card small{display:block;color:#bfb2d0;font-size:11px}
+.muted{color:#bfb2d0;font-size:13px}
+.keys{display:grid;grid-template-columns:auto auto;gap:6px 14px;align-items:center;text-align:left}
+kbd{display:inline-block;min-width:34px;padding:4px 9px;border-radius:7px;border:1px solid #6a5a80;border-bottom-width:4px;background:#21182e;text-align:center;font:700 14px system-ui;justify-self:end}
+#how h1{font-size:clamp(22px,5vw,40px)}
+@media (max-height:500px){#how{gap:6px;padding:8px}#how .keys{grid-template-columns:auto auto auto auto;gap:6px 12px;font-size:13px}#how h1{font-size:24px}#how .go{padding:8px 34px}}
+a{color:#ffb830}
+#pad{position:fixed;left:0;right:0;bottom:max(8px,env(safe-area-inset-bottom));display:none;justify-content:space-between;align-items:flex-end;padding:0 10px;z-index:4;pointer-events:none}
+#pad div{display:grid;grid-template-columns:repeat(3,58px);gap:6px}
+#pad button{pointer-events:auto;height:52px;padding:0;background:rgba(33,24,46,.7);font-size:13px;font-weight:700}
+@media (max-width:420px){#pad{padding:0 4px}#pad div{grid-template-columns:repeat(3,calc((100vw - 40px)/6));gap:4px}}
+#tip{display:none;position:fixed;top:56px;left:0;right:0;text-align:center;color:#ffb830;z-index:4;pointer-events:none}
+@media (orientation:portrait){#pad[style*=flex]~#tip{display:block}}
+#muteBtn{position:fixed;bottom:6px;left:50%;transform:translateX(-50%);z-index:6;padding:3px 10px;font-size:12px;opacity:.8}
+#pauseBtn{position:fixed;top:8px;left:50%;transform:translateX(-50%);display:none;z-index:4;padding:4px 14px}
+</style>
+</head>
+<body>
+<canvas id="game" width="960" height="540"></canvas>
+<button id="pauseBtn">II</button>
+<button id="muteBtn">Sound: on</button>
+
+<div id="pad">
+  <div>
+    <span></span><button data-k="jump">Jump</button><span></span>
+    <button data-k="left">&#9664;</button><button data-k="block">Block</button><button data-k="right">&#9654;</button>
+  </div>
+  <div>
+    <span></span><span></span><button data-k="special">POWER</button>
+    <span></span><button data-k="punch">Punch</button><button data-k="kick">Kick</button>
+  </div>
+</div>
+
+<p id="tip">Turn your phone sideways for a bigger view</p>
+
+<div class="screen" id="how">
+  <h1>HOW TO PLAY</h1>
+  <p id="device" class="muted"></p>
+  <div class="keys" id="keyList"></div>
+  <p class="muted">Land 8 hits to fill the power bar. Two power hits win. Jump to dodge a power move.</p>
+  <button class="go" id="continueBtn">CONTINUE</button>
+</div>
+
+<div class="screen" id="menu">
+  <h1>CLASH OF NATIONS</h1>
+  <p>Choose your fighter</p>
+  <div class="row" id="fighters"></div>
+  <p>Choose your level</p>
+  <div class="row" id="levels"></div>
+  <button class="go" id="fightBtn">FIGHT</button>
+  <button id="howBtn">How to play</button>
+  <p class="muted">Made by Ankush &middot; <a href="https://github.com/Trustmm5" target="_blank" rel="noopener">GitHub</a> &middot; <a href="https://www.linkedin.com/in/ankush-28b0a4360/" target="_blank" rel="noopener">LinkedIn</a></p>
+</div>
+
+<div class="screen" id="end">
+  <h1 id="endTitle"></h1>
+  <button class="go" id="againBtn">REMATCH</button>
+  <button id="menuBtn">Main menu</button>
+</div>
+
+<div class="screen" id="pause">
+  <h1>PAUSED</h1>
+  <button class="go" id="resumeBtn">RESUME</button>
+  <button id="quitBtn">Main menu</button>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const cv = $('game'), main = cv.getContext('2d');
+let g = main;
+const FLOOR = 430, NEEDED = 8;
+
+const FIGHTERS = [
+  {name:'Arjun',  from:'India',  special:'Peace Wave',   body:'#f2efe6', trim:'#ff9933', skin:'#b97a50', glow:'#8fe3ff', prop:'staff'},
+  {name:'Wei',    from:'China',  special:'Golden Palm',  body:'#d9661f', trim:'#7a1f10', skin:'#e3b48a', glow:'#ffd23f', prop:'beads'},
+  {name:'Ren',    from:'Japan',  special:'Moon Slash',   body:'#2b2f45', trim:'#c8102e', skin:'#e8bd96', glow:'#e6f0ff', prop:'sword'},
+  {name:'Jake',   from:'USA',    special:'Six Shot',     body:'#2f5d9e', trim:'#7a4a24', skin:'#d9a077', glow:'#ff8a3d', prop:'hat'},
+  {name:'Luna',   from:'Brazil', special:'Samba Cyclone',body:'#1c9a55', trim:'#f7d417', skin:'#8d5a3b', glow:'#5dffa0', prop:'band'}
+];
+const LEVELS = [
+  {name:'Noob',   think:40, attack:.30, block:.05, dmg:.6,  speed:2.6},
+  {name:'Normal', think:26, attack:.50, block:.20, dmg:1,   speed:3.4},
+  {name:'Hard',   think:16, attack:.70, block:.45, dmg:1.2, speed:4.1},
+  {name:'HELL',   think:8,  attack:.90, block:.70, dmg:1.5, speed:4.8}
+];
+
+let choice = 0, level = 1, state = 'gate', introT = 0, p, cpu, shots = [], sparks = [], shake = 0, overT = 0, freeze = 0, slow = 0, flash = 0, flashAt = null, zoom = 1, lowFx = false;
+const keys = {}, tapped = {};
+
+/* ---------- sound and music (made by code, no files) ---------- */
+let ac, master, noiseBuf, muted = false;
+try{ muted = localStorage.getItem('muted') === '1'; }catch(e){}
+function audio(){
+  if(!ac){
+    ac = new (window.AudioContext || window.webkitAudioContext)();
+    master = ac.createGain(); master.gain.value = muted ? 0 : 1;
+    const comp = ac.createDynamicsCompressor(); master.connect(comp); comp.connect(ac.destination);
+    noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
+    const d = noiseBuf.getChannelData(0); for(let i=0;i<d.length;i++) d[i] = Math.random()*2-1;
+  }
+  if(ac.state === 'suspended' && !document.hidden) ac.resume();
+  return ac;
+}
+function note(freq, t, dur, type, vol, slideTo, cut){
+  const o = ac.createOscillator(), v = ac.createGain();
+  o.type = type; o.frequency.setValueAtTime(freq, t);
+  if(slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+  v.gain.setValueAtTime(.0001, t);
+  v.gain.exponentialRampToValueAtTime(vol, t + .012);
+  v.gain.exponentialRampToValueAtTime(.001, t + dur);
+  if(cut){ const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = cut; o.connect(f); f.connect(v); }
+  else o.connect(v);
+  v.connect(master); o.start(t); o.stop(t + dur + .05);
+}
+function noise(t, dur, vol, type, freq){
+  const n = ac.createBufferSource(), f = ac.createBiquadFilter(), v = ac.createGain();
+  n.buffer = noiseBuf; f.type = type; f.frequency.value = freq;
+  v.gain.setValueAtTime(vol, t); v.gain.exponentialRampToValueAtTime(.001, t + dur);
+  n.connect(f); f.connect(v); v.connect(master); n.start(t); n.stop(t + dur);
+}
+function sound(freq, dur, type='square', vol=.08){
+  try{ audio(); note(freq, ac.currentTime, dur, type, vol, Math.max(30, freq/3)); }catch(e){}
+}
+const hz = n => 440 * Math.pow(2, (n-69)/12);      // MIDI note number to frequency
+const drum = {
+  kick:  t => note(150, t, .18, 'sine', .34, 45),
+  tom:   t => note(110, t, .45, 'sine', .28, 55),
+  snare: t => { noise(t, .14, .16, 'highpass', 1500); note(190, t, .09, 'triangle', .1, 120); },
+  hat:   t => noise(t, .04, .05, 'highpass', 7000)
+};
+/* one bar = 16 steps */
+const TRACKS = {
+  intro: {bpm:84, play(i, t, len){
+    const bar = Math.floor(i/16)%4, k = i%16, root = [38,34,36,33][bar];
+    if(k === 0){
+      [0,7,12,15].forEach(n => note(hz(root+12+n), t, len*16, 'sawtooth', .025, 0, 900));
+      note(hz(root), t, len*14, 'triangle', .16);
+    }
+    if([0,6,8,14].includes(k)) drum.tom(t);
+    const tune = [[62,0,0,0,65,0,0,0,69,0,0,0,0,0,67,0],[70,0,0,0,69,0,0,0,65,0,0,0,0,0,0,0],
+                  [67,0,0,0,64,0,0,0,67,0,0,0,72,0,0,0],[69,0,0,0,0,0,0,0,73,0,0,0,69,0,0,0]][bar][k];
+    if(tune){ note(hz(tune), t, len*5, 'sawtooth', .07, 0, 1800); note(hz(tune-12), t, len*5, 'square', .03, 0, 1200); }
+  }},
+  battle: {bpm:148, play(i, t, len){
+    const bar = Math.floor(i/16)%8, k = i%16, root = [40,40,43,38,40,40,36,35][bar];
+    if([0,4,8,11,12].includes(k)) drum.kick(t);
+    if(k === 4 || k === 12) drum.snare(t);
+    if(k%2 === 0) drum.hat(t);
+    if(bar%4 === 3 && k > 11) drum.tom(t);                                   // fill
+    note(hz(root + (k%8 === 6 ? 12 : k%8 === 3 ? 7 : 0)), t, len*.9, 'sawtooth', .11, 0, 700);   // driving bass
+    if(k === 0 || k === 10) [12,19,24].forEach(n => note(hz(root+n), t, len*3, 'square', .025, 0, 1500));
+    if(bar > 3){                                                             // lead joins in the second half
+      const riff = [[76,0,76,79,0,76,0,74,76,0,0,0,71,0,74,0],[76,0,76,79,0,81,0,83,81,0,79,0,76,0,0,0],
+                    [72,0,72,76,0,79,0,76,74,0,72,0,71,0,0,0],[71,0,74,0,75,0,78,0,83,0,81,0,78,0,75,0]][bar-4][k];
+      if(riff) note(hz(riff), t, len*1.8, 'square', .055, 0, 2600);
+    }
+  }}
+};
+let song = null, step = 0, nextAt = 0;
+function sequencer(){
+  if(!ac || ac.state !== 'running') return;
+  const want = state === 'fight' && !overT ? 'battle' : ['intro','how','menu'].includes(state) ? 'intro' : null;
+  if(want !== song){ song = want; step = 0; nextAt = ac.currentTime + .08; }
+  if(!song) return;
+  const tr = TRACKS[song], len = 60/tr.bpm/4;
+  if(nextAt < ac.currentTime) nextAt = ac.currentTime + .05;
+  while(nextAt < ac.currentTime + .15){ if(!muted) tr.play(step, nextAt, len); step++; nextAt += len; }
+}
+setInterval(sequencer, 30);
+function setMuted(m){
+  muted = m; if(master) master.gain.value = m ? 0 : 1;
+  $('muteBtn').textContent = m ? 'Sound: off' : 'Sound: on';
+  try{ localStorage.setItem('muted', m ? '1' : '0'); }catch(e){}
+}
+/* browsers only allow sound after a tap, click or key */
+['pointerup','touchend','keydown','click'].forEach(n => addEventListener(n, () => { try{ audio(); }catch(e){} }, true));
+document.addEventListener('visibilitychange', () => { if(ac){ document.hidden ? ac.suspend() : ac.resume(); } });
+
+/* ---------- device ---------- */
+const UA = navigator.userAgent;
+const isMobile = /Android|iPhone|iPad|iPod/i.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1) || matchMedia('(hover: none) and (pointer: coarse)').matches;
+let usedTouch = false;
+addEventListener('touchstart', () => { usedTouch = true; if(state === 'fight') controls(true); }, {passive:true});
+function toHow(){
+  state = 'how'; controls(false);
+  $('device').textContent = isMobile ? 'Phone or tablet found: use the buttons on the screen.' : (/Mac/.test(UA) ? 'Mac found: use your keyboard.' : /Win/.test(UA) ? 'Windows found: use your keyboard.' : 'Use your keyboard.');
+  const rows = isMobile
+    ? [['&#9664; &#9654;','Move'],['Jump','Jump, dodges power moves'],['Block','Hold to block'],['Punch','Fast hit'],['Kick','Longer, stronger hit'],['POWER','Special move when the bar is full'],['II','Pause']]
+    : [['A D / &larr; &rarr;','Move'],['W / &uarr; / Space','Jump, dodges power moves'],['S / &darr;','Hold to block'],['J','Punch'],['K','Kick'],['L','Power move when the bar is full'],['M','Sound on or off'],['Esc','Pause']];
+  $('keyList').innerHTML = rows.map(r => '<kbd>' + r[0] + '</kbd><span>' + r[1] + '</span>').join('');
+  show('how');
+}
+
+/* ---------- menu ---------- */
+function show(id){ document.querySelectorAll('.screen').forEach(s => s.classList.toggle('show', s.id === id)); }
+function buildMenu(){
+  $('fighters').innerHTML = '';
+  FIGHTERS.forEach((f,i) => {
+    const b = document.createElement('button');
+    b.className = 'card' + (i === choice ? ' sel' : '');
+    b.style.borderBottom = '6px solid ' + f.trim;
+    b.innerHTML = '<b>' + f.name + '</b>' + f.from + '<small>' + f.special + '</small>';
+    b.onclick = () => { choice = i; buildMenu(); };
+    $('fighters').appendChild(b);
+  });
+  $('levels').innerHTML = '';
+  LEVELS.forEach((l,i) => {
+    const b = document.createElement('button');
+    b.className = i === level ? 'sel' : '';
+    b.textContent = l.name;
+    b.onclick = () => { level = i; buildMenu(); };
+    $('levels').appendChild(b);
+  });
+}
+function toMenu(){ state = 'menu'; controls(false); buildMenu(); show('menu'); }
+function controls(on){
+  const touch = isMobile || usedTouch;
+  $('pad').style.display = on && touch ? 'flex' : 'none';
+  $('pauseBtn').style.display = on ? 'block' : 'none';
+}
+
+/* ---------- match ---------- */
+function makeFighter(data, x, face){
+  return {d:data, x, y:FLOOR, vy:0, face, hp:100, shown:100, meter:0, act:null, t:0, hit:false, stun:0, block:false, walk:0, ai:0, move:0, guard:0};
+}
+function start(){
+  const others = FIGHTERS.filter((f,i) => i !== choice);
+  p = makeFighter(FIGHTERS[choice], 260, 1);
+  cpu = makeFighter(others[Math.floor(Math.random()*others.length)], 700, -1);
+  shots = []; sparks = []; overT = 0; shake = 0; freeze = slow = flash = 0; zoom = 1;
+  clearInput();
+  state = 'fight'; show(null); controls(true);
+  sound(220,.4,'sawtooth');
+}
+function clearInput(){ for(const k in keys) keys[k] = false; for(const k in tapped) tapped[k] = false; }
+
+const MOVES = {punch:{len:20, from:6, to:11, reach:92, dmg:4}, kick:{len:30, from:11, to:17, reach:112, dmg:6}};
+
+function attack(f, kind){
+  if(f.act || f.stun || f.block) return;
+  if(kind === 'special'){
+    if(f.meter < NEEDED) return;
+    f.meter = 0; f.act = 'special'; f.t = 0; f.hit = false;
+    sound(600,.6,'sawtooth',.12);
+    return;
+  }
+  f.act = kind; f.t = 0; f.hit = false;
+  sound(kind === 'punch' ? 320 : 240, .07, 'triangle', .05);
+}
+
+function damage(target, from, amount, isSpecial){
+  const blocked = !isSpecial && target.block && target.face === -from.face;
+  target.hp = Math.max(0, target.hp - (blocked ? amount * .15 : amount));
+  target.x += from.face * (isSpecial ? 50 : blocked ? 6 : 14);
+  if(!blocked){
+    target.stun = isSpecial ? 30 : 12; target.act = null;
+    if(!isSpecial) from.meter = Math.min(NEEDED, from.meter + 1);
+  }
+  shake = isSpecial ? 20 : blocked ? 2 : 7;
+  freeze = isSpecial ? 14 : blocked ? 0 : 4;
+  if(isSpecial){ slow = 40; flash = 1; flashAt = {x:target.x, y:target.y-90, c:from.d.glow}; }
+  for(let i=0;i<(isSpecial?40:10);i++) sparks.push({x:target.x, y:target.y-90, vx:(Math.random()-.5)*12, vy:(Math.random()-.5)*12, life:25, c:blocked?'#8ab4ff':from.d.glow});
+  sound(blocked ? 500 : isSpecial ? 110 : 160, isSpecial ? .5 : .12, 'square', .1);
+}
+
+function update(f, foe){
+  if(f.stun) f.stun--;
+  if(f.y < FLOOR || f.vy < 0){ f.y += f.vy; f.vy += .8; if(f.y >= FLOOR){ f.y = FLOOR; f.vy = 0; } }
+  if(!f.act && !f.stun) f.face = foe.x >= f.x ? 1 : -1;
+  if(f.act){
+    f.t++;
+    if(f.act === 'special'){
+      if(f.t === 24) shots.push({x:f.x + f.face*50, y:FLOOR-85, dir:f.face, owner:f, t:0});
+      if(f.t > 45) f.act = null;
+    } else {
+      const m = MOVES[f.act], dist = (foe.x - f.x) * f.face;
+      if(!f.hit && f.t >= m.from && f.t <= m.to && dist > 0 && dist < m.reach && Math.abs(f.y - foe.y) < 80){
+        f.hit = true;
+        damage(foe, f, m.dmg * (f === cpu ? LEVELS[level].dmg : 1), false);
+      }
+      if(f.t > m.len) f.act = null;
+    }
+  }
+  f.x = Math.max(50, Math.min(910, f.x));
+}
+
+function playerInput(){
+  p.block = !!keys.block && !p.act && !p.stun && p.y === FLOOR;
+  if(!p.stun && !p.act && !p.block){
+    const dir = (keys.right?1:0) - (keys.left?1:0);
+    p.x += dir * 4.5; if(dir) p.walk += .25;
+    if(tapped.jump && p.y === FLOOR) p.vy = -15;
+    if(tapped.special) attack(p,'special');
+    else if(tapped.punch) attack(p,'punch');
+    else if(tapped.kick) attack(p,'kick');
+  }
+  for(const k in tapped) tapped[k] = false;
+}
+
+function cpuBrain(){
+  const L = LEVELS[level], dist = Math.abs(p.x - cpu.x);
+  if(cpu.guard) cpu.guard--;
+  cpu.block = cpu.guard > 0 && !cpu.act && !cpu.stun && cpu.y === FLOOR;
+  if(cpu.stun || cpu.act) return;
+  // dodge an incoming power move
+  const incoming = shots.find(s => s.owner === p && Math.abs(s.x - cpu.x) < 130);
+  if(incoming && cpu.y === FLOOR && !incoming.judged){
+    incoming.judged = true;
+    if(Math.random() < L.block * .7){ cpu.block = false; cpu.guard = 0; cpu.vy = -15; return; }
+  }
+  if(--cpu.ai <= 0){
+    cpu.ai = L.think;
+    cpu.move = dist > 90 ? 1 : (Math.random() < .2 ? -1 : 0);
+    if(cpu.meter >= NEEDED && Math.random() < L.attack) attack(cpu,'special');
+    else if(dist < 115 && Math.random() < L.attack) attack(cpu, dist < 90 && Math.random() < .6 ? 'punch' : 'kick');
+    if(p.act && p.act !== 'special' && dist < 125 && Math.random() < L.block) cpu.guard = 22;
+  }
+  if(!cpu.act && !cpu.block){
+    const step = cpu.move * cpu.face;
+    if(!(cpu.move > 0 && dist < 80)){ cpu.x += step * L.speed; if(step) cpu.walk += .25; }
+  }
+}
+
+function tick(){
+  if(state === 'intro'){ introT++; if(introT > 600) toHow(); return; }
+  if(state !== 'fight') return;
+  flash *= .93;
+  if(freeze > 0){ freeze--; return; }          // hit pause
+  if(slow > 0 && slow-- % 2) return;           // slow motion
+  if(overT){
+    if(--overT === 0){
+      state = 'end'; controls(false);
+      $('endTitle').textContent = cpu.hp <= 0 ? 'YOU WIN!' : 'YOU LOSE';
+      show('end');
+    }
+  } else { playerInput(); cpuBrain(); }
+  update(p, cpu); update(cpu, p);
+  if(Math.abs(p.x - cpu.x) < 55 && Math.abs(p.y - cpu.y) < 80){
+    const push = p.x < cpu.x ? -2 : 2; p.x += push; cpu.x -= push;
+  }
+  shots.forEach(s => {
+    s.x += s.dir * 9; s.t++;
+    const t = s.owner === p ? cpu : p;
+    if(!s.done && !overT && Math.abs(s.x - t.x) < 40 && t.y > FLOOR - 70){ s.done = true; damage(t, s.owner, 50, true); }
+  });
+  shots = shots.filter(s => !s.done && s.x > -80 && s.x < 1040);
+  sparks.forEach(s => { s.x += s.vx; s.y += s.vy; s.life--; });
+  sparks = sparks.filter(s => s.life > 0);
+  if(!overT && state === 'fight' && (p.hp <= 0 || cpu.hp <= 0)){ overT = 90; sound(80,1,'sawtooth',.15); }
+  shake *= .85;
+}
+
+/* ---------- drawing: 2D with 3D-style light and shadow ---------- */
+function layer(w,h){ const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+let silhouette = false;                        // true while drawing floor shadows
+function ball(x,y,r,c){
+  if(silhouette){ g.fillStyle = '#000'; }
+  else {
+    const gr = g.createRadialGradient(x-r*.4, y-r*.45, r*.08, x, y, r*1.05);
+    gr.addColorStop(0,'#fff'); gr.addColorStop(.2,c); gr.addColorStop(.65,c); gr.addColorStop(1,'#140a18');
+    g.fillStyle = gr;
+  }
+  g.beginPath(); g.arc(x,y,r,0,7); g.fill();
+}
+function line(x1,y1,x2,y2,w,c){ g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.moveTo(x1,y1); g.lineTo(x2,y2); g.stroke(); }
+function limb(x1,y1,x2,y2,w,c){
+  g.lineCap = 'round';
+  if(silhouette){ line(x1,y1,x2,y2,w+4,'#000'); return; }
+  line(x1,y1,x2,y2,w+4,'#120a16');
+  line(x1,y1,x2,y2,w,c);
+  const o = w*.22;                             // shade one side, light the other: looks round
+  line(x1+o,y1+o*.5,x2+o,y2+o*.5,w*.45,'rgba(0,0,0,.30)');
+  line(x1-o,y1-o*.5,x2-o,y2-o*.5,w*.22,'rgba(255,255,255,.32)');
+}
+
+/* background is drawn once, so it costs almost nothing */
+const backdrop = layer(960,540), vignette = layer(960,540), shadowLayer = layer(960,540);
+(function paint(){
+  const small = layer(240,135), s = small.getContext('2d');   // small then stretched = soft blur
+  s.scale(.25,.25);
+  const sky = s.createLinearGradient(0,0,0,360);
+  sky.addColorStop(0,'#05030f'); sky.addColorStop(.65,'#241244'); sky.addColorStop(1,'#8a2f2a');
+  s.fillStyle = sky; s.fillRect(0,0,960,540);
+  const moon = s.createRadialGradient(480,190,20,480,190,190);
+  moon.addColorStop(0,'#fff1c4'); moon.addColorStop(.3,'#ffb14a'); moon.addColorStop(1,'rgba(255,120,60,0)');
+  s.fillStyle = moon; s.fillRect(0,0,960,400);
+  s.fillStyle = '#1a0d24';
+  for(let i=0;i<9;i++){ const x = i*130-40, h = 90+(i%3)*38; s.fillRect(x,360-h,70,h); s.beginPath(); s.arc(x+35,360-h,35,Math.PI,0); s.fill(); }
+  s.fillStyle = '#0e0716';
+  [30,190,770,930].forEach(x => { s.fillRect(x-22,60,44,300); s.fillRect(x-40,50,80,22); });
+  [110,270,690,850].forEach(x => { const l = s.createRadialGradient(x,150,4,x,150,48); l.addColorStop(0,'#ffd27a'); l.addColorStop(.3,'#e8352f'); l.addColorStop(1,'rgba(232,53,47,0)'); s.fillStyle = l; s.fillRect(x-50,100,100,100); });
+  const b = backdrop.getContext('2d');
+  b.drawImage(small,0,0,960,540);
+  const floor = b.createLinearGradient(0,360,0,540);
+  floor.addColorStop(0,'#3a1d28'); floor.addColorStop(1,'#120a14');
+  b.fillStyle = floor; b.fillRect(0,360,960,180);
+  b.strokeStyle = 'rgba(255,170,110,.16)'; b.lineWidth = 2;
+  for(let i=-10;i<=10;i++){ b.beginPath(); b.moveTo(480+i*48,360); b.lineTo(480+i*150,540); b.stroke(); }
+  [362,372,388,412,448,500].forEach(y => { b.beginPath(); b.moveTo(0,y); b.lineTo(960,y); b.stroke(); });
+  const v = vignette.getContext('2d'), e = v.createRadialGradient(480,300,200,480,300,600);
+  e.addColorStop(0,'rgba(0,0,0,0)'); e.addColorStop(1,'rgba(0,0,0,.75)');
+  v.fillStyle = e; v.fillRect(0,0,960,540);
+})();
+const dust = Array.from({length:45}, () => ({x:Math.random()*960, y:Math.random()*520, r:Math.random()*2+.6, v:Math.random()*.3+.08}));
+
+function spotlight(f){
+  g.save(); g.globalCompositeOperation = 'lighter';
+  const cone = g.createLinearGradient(0,0,0,FLOOR);
+  cone.addColorStop(0,'rgba(255,220,170,.13)'); cone.addColorStop(1,'rgba(255,220,170,.03)');
+  g.fillStyle = cone; g.beginPath(); g.moveTo(f.x-22,-10); g.lineTo(f.x+22,-10); g.lineTo(f.x+95,FLOOR+6); g.lineTo(f.x-95,FLOOR+6); g.fill();
+  g.translate(f.x, FLOOR+8); g.scale(1,.22);
+  const pool = g.createRadialGradient(0,0,10,0,0,120);
+  pool.addColorStop(0,'rgba(255,200,130,.42)'); pool.addColorStop(1,'rgba(255,200,130,0)');
+  g.fillStyle = pool; g.beginPath(); g.arc(0,0,120,0,7); g.fill();
+  g.restore();
+}
+/* long shadows that lean away from the centre light and shift as fighters move */
+function castShadows(list){
+  const s = shadowLayer.getContext('2d');
+  s.clearRect(0,0,960,540);
+  g = s; silhouette = true;
+  list.forEach(f => {
+    s.save(); s.translate(f.x, FLOOR+5); s.transform(1,0,-(f.x-480)/520,-.3,0,0); s.translate(-f.x,-FLOOR);
+    body(f); s.restore();
+  });
+  silhouette = false; g = main;
+  g.globalAlpha = .45; g.drawImage(shadowLayer,0,0); g.globalAlpha = 1;
+}
+function reflect(f){
+  g.save(); g.beginPath(); g.rect(-50,FLOOR+6,1060,130); g.clip();
+  g.translate(0, 2*FLOOR+10); g.scale(1,-1); g.globalAlpha = .16; body(f); g.restore();
+}
+function body(f){
+  const d = f.d, dir = f.face, x = f.x, y = f.y;
+  if(f.hp <= 0){ limb(x-50,FLOOR-14,x+20,FLOOR-18,32,d.body); ball(x+48,FLOOR-20,20,d.skin); return; }
+  const swing = Math.sin(f.walk)*14;
+  const breathe = f.walk || f.act ? 0 : Math.sin(Date.now()/320 + x)*2;
+  const lean = f.stun ? -10*dir : 0;
+  const hipY = y-62, chestY = y-112+breathe, headY = y-150+breathe;
+  const punch = f.act === 'punch' ? Math.sin(Math.min(1,f.t/MOVES.punch.len)*Math.PI) : 0;
+  const kick  = f.act === 'kick'  ? Math.sin(Math.min(1,f.t/MOVES.kick.len)*Math.PI) : 0;
+  limb(x-8, hipY, x-22+swing, y, 18, d.trim);
+  limb(x-dir*12+lean, chestY, x-dir*26, chestY+34, 13, d.skin);
+  limb(x+8, hipY, x+22-swing + dir*kick*72, y - kick*68, 18, d.trim);
+  limb(x, hipY, x+lean, chestY, 36, d.body);
+  limb(x-14, hipY+2, x+14, hipY+2, 7, d.trim);
+  ball(x+lean, headY, 22, d.skin);
+  if(!silhouette){ g.fillStyle = '#111'; g.fillRect(x+lean+dir*9-2, headY-5, 5, 5); }
+  let hx = x+dir*(30 + punch*62), hy = chestY + 14 - punch*18;
+  if(f.block){ hx = x+dir*26; hy = headY + 6; }
+  if(f.act === 'special'){ hx = x+dir*62; hy = chestY+6; }
+  if(d.prop === 'staff') limb(hx-dir*14, hy-52, hx+dir*14, hy+52, 6, '#8b5a2b');
+  if(d.prop === 'sword') limb(hx, hy, hx+dir*58, hy-34, 5, '#dfe8f5');
+  limb(x+lean+dir*12, chestY, hx, hy, 14, d.skin);
+  ball(hx, hy, 10, d.skin);
+  if(d.prop === 'hat'){ limb(x+lean-30, headY-18, x+lean+30, headY-18, 8, d.trim); limb(x+lean-10, headY-30, x+lean+10, headY-30, 18, d.trim); }
+  if(d.prop === 'band') limb(x+lean-20, headY-12, x+lean+20, headY-12, 6, d.trim);
+  if(d.prop === 'beads') for(let i=-2;i<=2;i++) ball(x+lean+i*7, chestY+8-Math.abs(i)*5, 4, d.trim);
+  if(!silhouette){                               // coloured rim light on the back edge
+    g.lineCap = 'round'; g.strokeStyle = d.glow; g.lineWidth = 3;
+    line(x-dir*17, hipY-4, x+lean-dir*17, chestY+2, 3, d.glow);
+    g.beginPath(); g.arc(x+lean, headY, 21, dir>0 ? 2.1 : -1, dir>0 ? 4.2 : 1.1); g.stroke();
+  }
+}
+function drawFighter(f){
+  const d = f.d, dir = f.face, x = f.x, y = f.y;
+  g.fillStyle = 'rgba(0,0,0,.45)'; g.beginPath(); g.ellipse(x, FLOOR+6, 40, 9, 0, 0, 7); g.fill();
+  body(f);
+  if(f.hp <= 0) return;
+  if(f.block){ g.strokeStyle = '#8ab4ff'; g.lineWidth = 5; g.beginPath(); g.arc(x, y-90, 70, dir>0?-1:2.14, dir>0?1:4.14); g.stroke(); }
+  if(f.meter >= NEEDED || f.act === 'special'){
+    g.strokeStyle = d.glow; g.lineWidth = 3; g.globalAlpha = .7;
+    g.beginPath(); g.ellipse(x, y-85, 55+Math.sin(Date.now()/100)*5, 98, 0, 0, 7); g.stroke(); g.globalAlpha = 1;
+  }
+}
+function atmosphere(){
+  g.fillStyle = '#ffd9a8';
+  dust.forEach(m => { m.y -= m.v; m.x += m.v*.6; if(m.y < 0) m.y = 520; if(m.x > 960) m.x = 0; g.globalAlpha = .28; g.beginPath(); g.arc(m.x,m.y,m.r,0,7); g.fill(); });
+  g.globalAlpha = 1;
+  const fog = g.createLinearGradient(0,455,0,540);
+  fog.addColorStop(0,'rgba(150,100,160,0)'); fog.addColorStop(1,'rgba(150,100,160,.22)');
+  g.fillStyle = fog; g.fillRect(-30,455,1020,115);
+}
+function burst(){
+  if(flash < .05 || !flashAt) return;
+  g.save(); g.globalCompositeOperation = 'lighter';
+  if(!lowFx){
+    g.translate(flashAt.x, flashAt.y); g.rotate(Date.now()/600); g.fillStyle = flashAt.c; g.globalAlpha = flash*.35;
+    for(let i=0;i<12;i++){ g.rotate(Math.PI/6); g.beginPath(); g.moveTo(0,0); g.lineTo(700,-35); g.lineTo(700,35); g.fill(); }
+  }
+  g.restore();
+  g.globalAlpha = flash*flash*.6; g.fillStyle = '#fff'; g.fillRect(-60,-60,1080,660); g.globalAlpha = 1;
+}
+function drawShot(s){
+  const c = s.owner.d.glow, n = s.owner.d.name;
+  g.save(); g.translate(s.x, s.y); g.scale(s.dir,1); g.shadowColor = c; g.shadowBlur = 25; g.strokeStyle = c; g.fillStyle = c; g.lineWidth = 9;
+  if(n === 'Arjun'){ [18,34,50].forEach(r => { g.beginPath(); g.arc(0,0,r,-1.2,1.2); g.stroke(); }); }
+  else if(n === 'Wei'){ g.beginPath(); g.ellipse(0,8,30,36,0,0,7); g.fill(); for(let i=0;i<4;i++){ g.fillRect(-24+i*13,-58,9,40); } g.fillRect(22,-12,26,12); }
+  else if(n === 'Ren'){ g.beginPath(); g.arc(-20,0,60,-1.3,1.3); g.arc(-42,0,62,1.05,-1.05,true); g.fill(); }
+  else if(n === 'Jake'){ for(let i=0;i<6;i++){ g.beginPath(); g.ellipse(-i*22, (i%2?-16:16), 11, 5, 0, 0, 7); g.fill(); } }
+  else { for(let i=0;i<5;i++){ g.beginPath(); g.ellipse(0, -40+i*20, 16+i*7 - (i>3?10:0), 7, Math.sin(s.t/3+i)*.3, 0, 7); g.stroke(); } }
+  g.restore();
+}
+function bar(f, x, right, label){
+  f.shown += (f.hp - f.shown)*.15;
+  const W = 360;
+  g.fillStyle = '#000a'; g.fillRect(x, 44, W, 22);
+  const w = W*f.shown/100;
+  g.fillStyle = f.hp > 35 ? '#3ddc84' : '#ff4757';
+  g.fillRect(right ? x+W-w : x, 44, w, 22);
+  for(let i=0;i<NEEDED;i++){
+    g.fillStyle = i < f.meter ? (f.meter >= NEEDED ? '#ffd23f' : '#ff9933') : '#000a';
+    const sx = right ? x+W-(i+1)*30 : x+i*30;
+    g.fillRect(sx, 72, 26, 9);
+  }
+  g.fillStyle = '#fff'; g.font = 'bold 18px system-ui'; g.textAlign = right ? 'right' : 'left';
+  g.fillText(label, right ? x+W : x, 34);
+  if(f.meter >= NEEDED){ g.fillStyle = '#ffd23f'; g.fillText(f.d.special + ' READY', right ? x+W : x, 104); }
+}
+function words(text, y, size, color, alpha, scale){
+  g.save(); g.globalAlpha = Math.max(0,Math.min(1,alpha)); g.translate(480,y); g.scale(scale||1, scale||1);
+  g.font = '900 '+size+'px system-ui'; g.textAlign = 'center'; g.fillStyle = color; g.fillText(text,0,0); g.restore();
+}
+function intro(){
+  const t = introT;
+  g.fillStyle = '#000'; g.fillRect(0,0,960,540);
+  if(t < 130) words('Before the first day, there was nothing...', 270, 30, '#fff', Math.min(t/40, (130-t)/30));
+  else if(t < 230) words('Then five nations entered one arena.', 270, 32, '#fff', Math.min((t-130)/30, (230-t)/30));
+  else if(t < 430){
+    const i = Math.floor((t-230)/40), f = FIGHTERS[i], k = (t-230)%40;
+    g.fillStyle = f.trim; g.fillRect(0,100,960,340);
+    g.save(); g.translate(300 - 40 + k, 540); g.scale(2,2); g.translate(0,-FLOOR-30); drawFighter(makeFighter(f,0,1)); g.restore();
+    g.fillStyle = '#000b'; g.fillRect(480,215,420,110);
+    g.fillStyle = '#fff'; g.textAlign = 'center'; g.font = '900 52px system-ui'; g.fillText(f.from.toUpperCase(), 690, 275); g.font = '24px system-ui'; g.fillText(f.name, 690, 310);
+    if(k < 4){ g.fillStyle = 'rgba(255,255,255,'+(1-k/4)+')'; g.fillRect(0,0,960,540); }
+  } else {
+    const k = t-430, s = Math.max(1, 3 - k/12);
+    g.fillStyle = '#8a1020'; g.fillRect(0,0,960,540);
+    words('CLASH OF NATIONS', 295, 76, '#ffb830', k/10, s);
+  }
+  words('Tap or press any key to skip', 515, 16, '#999', 1);
+}
+function draw(){
+  g.save();
+  if(state === 'gate'){
+    g.fillStyle = '#0b0710'; g.fillRect(0,0,960,540);
+    words('CLASH OF NATIONS', 250, 72, '#ffb830', 1);
+    words('Tap or press any key to start', 340, 26, '#fff', .6 + Math.sin(Date.now()/300)*.4);
+    words('Turn your volume up', 385, 18, '#999', 1);
+    g.restore(); return;
+  }
+  if(state === 'intro'){ intro(); g.restore(); return; }
+  const fighting = p && state !== 'menu' && state !== 'how';
+  g.save();
+  if(fighting){                                  // camera moves closer when fighters are close
+    const want = 1.14 - Math.min(.14, Math.max(0, Math.abs(p.x-cpu.x)-120)/2600);
+    zoom += (want - zoom)*.05;
+    const mid = Math.max(200, Math.min(760, (p.x+cpu.x)/2));
+    g.translate(mid, 470); g.scale(zoom, zoom); g.translate(-mid, -470);
+  }
+  g.translate((Math.random()-.5)*shake, (Math.random()-.5)*shake);
+  g.drawImage(backdrop,-20,-12,1000,564);
+  if(fighting){
+    const both = [p, cpu];
+    both.forEach(spotlight);
+    if(!lowFx){ both.forEach(reflect); castShadows(both); }
+    both.forEach(drawFighter); shots.forEach(drawShot);
+    sparks.forEach(q => { g.fillStyle = q.c; g.globalAlpha = q.life/25; g.fillRect(q.x, q.y, 6, 6); }); g.globalAlpha = 1;
+    burst();
+  }
+  if(!lowFx) atmosphere();
+  g.restore();
+  g.drawImage(vignette,0,0);
+  if(fighting){                                  // health bars stay still
+    bar(p, 30, false, 'YOU: ' + p.d.name + ' (' + p.d.from + ')');
+    bar(cpu, 570, true, LEVELS[level].name + ' CPU: ' + cpu.d.name + ' (' + cpu.d.from + ')');
+    if(overT) words('K.O.', 250, 110, '#ffd23f', 1);
+  }
+  g.restore();
+}
+
+/* ---------- controls ---------- */
+const MAP = {KeyA:'left', ArrowLeft:'left', KeyD:'right', ArrowRight:'right', KeyW:'jump', ArrowUp:'jump', Space:'jump', KeyS:'block', ArrowDown:'block', KeyJ:'punch', KeyK:'kick', KeyL:'special'};
+function press(k){ if(!keys[k]) tapped[k] = true; keys[k] = true; }
+function release(k){ keys[k] = false; }
+function pause(){ if(state === 'fight' && !overT){ state = 'pause'; clearInput(); controls(false); show('pause'); } }
+function resume(){ state = 'fight'; show(null); controls(true); }
+addEventListener('keydown', e => {
+  if(e.metaKey || e.ctrlKey) return;
+  if(e.code === 'KeyM'){ setMuted(!muted); return; }
+  if(state === 'gate'){ e.preventDefault(); if(!e.repeat) state = 'intro'; return; }
+  if(state === 'intro'){ e.preventDefault(); if(!e.repeat) toHow(); return; }
+  if(e.code === 'Escape'){ if(state === 'pause') resume(); else pause(); return; }
+  if(state === 'fight' && MAP[e.code]){ e.preventDefault(); if(!e.repeat) press(MAP[e.code]); }
+});
+addEventListener('keyup', e => { if(MAP[e.code]) release(MAP[e.code]); });
+addEventListener('pointerdown', e => {
+  if(e.target.id === 'muteBtn') return;
+  if(state === 'gate') state = 'intro';
+  else if(state === 'intro') toHow();
+});
+document.querySelectorAll('#pad button').forEach(b => {
+  const k = b.dataset.k;
+  b.addEventListener('pointerdown', e => { e.preventDefault(); press(k); });
+  ['pointerup','pointercancel','pointerleave'].forEach(n => b.addEventListener(n, () => release(k)));
+});
+addEventListener('contextmenu', e => e.preventDefault());
+addEventListener('blur', () => { clearInput(); pause(); });
+$('fightBtn').onclick = start;
+$('continueBtn').onclick = toMenu;
+$('howBtn').onclick = toHow;
+$('againBtn').onclick = start;
+$('menuBtn').onclick = toMenu;
+$('quitBtn').onclick = toMenu;
+$('pauseBtn').onclick = pause;
+$('resumeBtn').onclick = resume;
+$('muteBtn').onclick = () => { setMuted(!muted); $('muteBtn').blur(); };
+setMuted(muted);
+
+/* ---------- loop: same speed on 60Hz and 120Hz screens ---------- */
+let last = 0, acc = 0, slowSum = 0, frames = 0;
+function loop(now){
+  const gap = Math.min(100, now - (last || now));
+  acc += gap; last = now;
+  if(state === 'fight' && !lowFx){ slowSum += gap; if(++frames === 90){ if(slowSum/frames > 26) lowFx = true; slowSum = frames = 0; } }
+  while(acc >= 1000/60){ tick(); acc -= 1000/60; }
+  draw();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
